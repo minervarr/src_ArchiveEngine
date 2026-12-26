@@ -42,6 +42,14 @@ inline std::uint32_t rotl(std::uint32_t x, std::uint32_t n) {
     return (x << n) | (x >> (32 - n));
 }
 
+// Message-word index of each of the 64 steps (RFC 1321): i, 5i+1, 3i+5, 7i, all mod 16. A table, so the
+// loop pays neither the signed `% 16` nor the per-step round branch.
+constexpr std::uint8_t kIndex[64] = {
+    0, 1, 2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+    1, 6, 11, 0,  5,  10, 15, 4,  9,  14, 3,  8,  13, 2,  7,  12,
+    5, 8, 11, 14, 1,  4,  7,  10, 13, 0,  3,  6,  9,  12, 15, 2,
+    0, 7, 14, 5,  12, 3,  10, 1,  8,  15, 6,  13, 4,  11, 2,  9};
+
 void process_block(const std::uint8_t *block, std::uint32_t state[4]) {
     std::uint32_t m[16];
     for (int i = 0; i < 16; ++i) {
@@ -50,28 +58,21 @@ void process_block(const std::uint8_t *block, std::uint32_t state[4]) {
 
     std::uint32_t a = state[0], b = state[1], c = state[2], d = state[3];
 
-    for (int i = 0; i < 64; ++i) {
-        std::uint32_t f;
-        int g;
-        if (i < 16) {
-            f = (b & c) | (~b & d);
-            g = i;
-        } else if (i < 32) {
-            f = (d & b) | (~d & c);
-            g = (5 * i + 1) % 16;
-        } else if (i < 48) {
-            f = b ^ c ^ d;
-            g = (3 * i + 5) % 16;
-        } else {
-            f = c ^ (b | ~d);
-            g = (7 * i) % 16;
-        }
-        std::uint32_t tmp = d;
-        d = c;
-        c = b;
-        b = b + rotl(a + f + kSine[i] + m[g], kShift[i]);
-        a = tmp;
-    }
+    // One step: the same arithmetic as before, the round function f chosen by the loop it sits in.
+#define ARC_MD5_STEP(F_EXPR, I)                                                      \
+    do {                                                                             \
+        const std::uint32_t f = (F_EXPR);                                            \
+        const std::uint32_t tmp = d;                                                 \
+        d = c;                                                                       \
+        c = b;                                                                       \
+        b = b + rotl(a + f + kSine[I] + m[kIndex[I]], kShift[I]);                    \
+        a = tmp;                                                                     \
+    } while (0)
+    for (int i = 0; i < 16; ++i) ARC_MD5_STEP((b & c) | (~b & d), i);
+    for (int i = 16; i < 32; ++i) ARC_MD5_STEP((d & b) | (~d & c), i);
+    for (int i = 32; i < 48; ++i) ARC_MD5_STEP(b ^ c ^ d, i);
+    for (int i = 48; i < 64; ++i) ARC_MD5_STEP(c ^ (b | ~d), i);
+#undef ARC_MD5_STEP
 
     state[0] += a;
     state[1] += b;
