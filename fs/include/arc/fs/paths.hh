@@ -60,7 +60,7 @@ struct Layout {
 // ---------------------------------------------------------------------------
 // Facts only the platform layer can know, stated ONCE before any layout() call.
 //
-// core/ does no JNI — that rule is stated at the top of core/CMakeLists.txt and
+// This repo does no JNI — that rule is stated at the top of CMakeLists.txt (repo root) and
 // is what lets every module here compile for a desktop with no SDK in sight. So
 // the two Android values that genuinely require a JVM are pushed in from
 // outside rather than probed:

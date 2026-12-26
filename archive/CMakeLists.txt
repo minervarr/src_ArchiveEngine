@@ -8,7 +8,7 @@ set(LIBARCHIVE_INSTALL_DIR "${CMAKE_CURRENT_BINARY_DIR}/libarchive-install")
 # -DCMAKE_TOOLCHAIN_FILE= (empty) on a desktop configure is not the same as
 # not passing it: CMake takes the flag as "a toolchain was requested", finds
 # nothing at that path, and the libarchive configure fails — which is what the
-# standalone desktop build did before this guard existed. core/net and core/tag
+# standalone desktop build did before this guard existed. net/ and tag/
 # already wrap their own ExternalProjects in if(ANDROID) for the same reason.
 set(LIBARCHIVE_CROSS_ARGS "")
 if(ANDROID)

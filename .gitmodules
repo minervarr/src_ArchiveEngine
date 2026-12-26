@@ -1,3 +1,0 @@
-[submodule "platform/android"]
-	path = platform/android
-	url = https://github.com/minervarr/src_android_ArchiveEngine.git

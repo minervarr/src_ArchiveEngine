@@ -29,7 +29,7 @@ AccessMode accessMode(std::string_view path);
 
 // Whether this process can read the user's own files outside its private
 // directory. Always true on desktop. On Android it is the
-// MANAGE_EXTERNAL_STORAGE ("All files access") grant, which core/ cannot query
+// MANAGE_EXTERNAL_STORAGE ("All files access") grant, which this repo cannot query
 // — that needs Environment.isExternalStorageManager() and therefore a JVM — so
 // the platform layer states it.
 bool hasAllFilesAccess();

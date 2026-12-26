@@ -1,0 +1,43 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}\usepackage{lmodern}\usepackage[margin=2.2cm]{geometry}\usepackage{enumitem}
+\newcommand{\code}[1]{\texttt{#1}}
+\title{src\_ArchiveEngine --- ESSENCE}\author{ArchiveEngine}\date{2026-12-26}
+\begin{document}\maketitle
+\section*{What the essential code is}
+Reusable native C++17 modules (namespace \code{arc}, targets \code{arc\_*}), identical on Linux, Windows and Android. The repository root \emph{is} the library (no \code{core/} wrapper): \code{CMakeLists.txt} plus five module folders, each with \code{include/arc/...} and \code{src/}.
+\begin{itemize}[nosep]
+\item \code{util/} (\code{arc\_util}, always): \code{Result<T>}/\code{Error}, logging macros, md5, base64, filename sanitisation.
+\item \code{fs/} (\code{arc\_fs}, default ON): storage layout (user data vs machine data), XDG user dirs, a directory walk that cannot throw (explicit stack), volumes, and the media-index seam (\code{setMediaIndexBackend}, \code{setPlatformDirs}). Depends on nothing but the standard library.
+\item \code{archive/} (\code{arc\_archive}, default ON): extract/compress through libarchive.
+\item \code{net/} (\code{arc\_net}, default OFF): libcurl HTTP and segmented downloader.
+\item \code{tag/} (\code{arc\_tag}, default OFF): TagLib 2 read/write and cover art.
+\end{itemize}
+Consumers pick modules with \code{ARC\_BUILD\_ARCHIVE/NET/TAG/FS}.
+
+\section*{What is deliberately NOT inside, and why}
+\begin{itemize}[nosep]
+\item JNI, Java, Gradle, Android manifest: platform glue of a library is documentation. Recipe in \code{doc\_ArchiveEngine/ANDROID\_JNI\_RECIPE.tex}, runnable project in \code{test\_ArchiveEngine/android\_example/}. The library stays JNI-free so it compiles with no platform SDK; the two things that need a JVM (app private directory, MediaStore) are pushed in from outside.
+\item Build scripts (\code{build.sh}, \code{build.bat}): per platform, so they live in \code{test\_ArchiveEngine/scripts/}.
+\item Tests, the Lean model of md5/base64, benchmarks: \code{test\_ArchiveEngine}. Documentation, GPU study: \code{doc\_ArchiveEngine}.
+\item No platform repository exists or is planned: the library has no interface of its own.
+\end{itemize}
+
+\section*{What each platform must provide}
+\begin{itemize}[nosep]
+\item Linux/Windows: nothing for \code{util}, \code{fs}, \code{archive} (libarchive is fetched and built by \code{ExternalProject}; needs network at build time). For \code{net} a \code{CURL::libcurl} target, for \code{tag} a TagLib \code{tag} target must already be in scope (the CMake files \code{FATAL\_ERROR} otherwise).
+\item Android: the JNI/Java layer from the recipe, \code{setPlatformDirs()} with the app files directory, optionally \code{installAndroidMediaIndex()}. \code{net}/\code{tag} cross-compile their own curl/mbedTLS/TagLib.
+\end{itemize}
+
+\section*{Libraries}
+None are bundled (no vendored sources). Downloaded at build time: libarchive 3.7.4 (extract/compress; static, zlib+bzip2+lzma), and on Android only: mbedTLS 3.6.2, curl 8.11.1, utfcpp 4.0.6, TagLib 2.0.2.
+
+\section*{How another application embeds it}
+Add this repository as a submodule named \code{src\_ArchiveEngine} (any parent folder) and write \code{add\_subdirectory(<path>/src\_ArchiveEngine)} (before it, set the module options and provide curl/TagLib if enabled), then link \code{arc\_fs}, \code{arc\_archive}, ... Include \code{<arc/fs/paths.hh>}, \code{<arc/archive.hh>}, etc. The old path \code{<submodule>/core} no longer exists.
+
+\section*{Decisions}
+\begin{itemize}[nosep]
+\item 2026-12-26: \code{core/} flattened to the root (philosophy: whole repo is the essential part). Reason: no wrapper folder. Undo: move the folders back into \code{core/}.
+\item 2026-12-26: \code{platform/android} submodule removed (dependency goes upward only; glue is documentation).
+\item 2026-12-26: \code{scripts/} moved to \code{test\_}: build scripts are per platform, even though the reference layout (\code{VkCompute}/\code{ArchiveEngine} in \code{minervarr}) keeps them in \code{src\_}.
+\end{itemize}
+\end{document}

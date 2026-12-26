@@ -63,8 +63,8 @@ struct MediaRecord {
 // ---------------------------------------------------------------------------
 // The platform's media catalogue, if the platform has one.
 //
-// core/ builds for a desktop with no SDK present and does no JNI — the rule at
-// the top of core/CMakeLists.txt — so the implementation cannot live here. What
+// This repo builds for a desktop with no SDK present and does no JNI — the rule at
+// the top of CMakeLists.txt (repo root) — so the implementation cannot live here. What
 // lives here is the SHAPE; the platform layer installs the real thing at
 // startup with setMediaIndexBackend(). With none installed, available() is
 // false and every caller falls back to walking the tree, which is exactly what
