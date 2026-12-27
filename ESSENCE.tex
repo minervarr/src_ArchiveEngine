@@ -20,23 +20,24 @@ Consumers pick modules with \code{ARC\_BUILD\_ARCHIVE/NET/TAG/FS}.
 \item JNI, Java, Gradle, Android manifest: platform glue of a library is documentation. Recipe in \code{doc\_ArchiveEngine/ANDROID\_JNI\_RECIPE.tex}, runnable project in \code{test\_ArchiveEngine/android\_example/}. The library stays JNI-free so it compiles with no platform SDK; the two things that need a JVM (app private directory, MediaStore) are pushed in from outside.
 \item Build scripts (\code{build.sh}, \code{build.bat}): per platform, so they live in \code{test\_ArchiveEngine/scripts/}.
 \item Tests, the Lean model of md5/base64, benchmarks: \code{test\_ArchiveEngine}. Documentation, GPU study: \code{doc\_ArchiveEngine}.
-\item No platform repository exists or is planned: the library has no interface of its own.
+\item Per-platform build recipes. The Android cross-compilation of libarchive, curl and mbedTLS lives in the platform repository \code{src\_android\_ArchiveEngine} (\code{cmake/ArcAndroidLibarchive.cmake}, \code{cmake/ArcAndroidCurl.cmake}) together with the JNI layer of the Gradle library; it embeds this repository as a submodule. The essential \code{net} and \code{archive} only require the targets \code{CURL::libcurl} and \code{LibArchive::LibArchive}.
 \end{itemize}
 
 \section*{What each platform must provide}
 \begin{itemize}[nosep]
 \item Linux/Windows: nothing for \code{util}, \code{fs}, \code{archive} (libarchive is fetched and built by \code{ExternalProject}; needs network at build time). For \code{net} a \code{CURL::libcurl} target, for \code{tag} and \code{json} nothing.
-\item Android: the JNI/Java layer from the recipe, \code{setPlatformDirs()} with the app files directory, optionally \code{installAndroidMediaIndex()}. \code{net} cross-compiles its own curl/mbedTLS.
+\item Android: \code{src\_android\_ArchiveEngine} (or, in an application, its \code{cmake/} recipes included before this repository): \code{LibArchive::LibArchive} for \code{archive}, \code{CURL::libcurl} for \code{net}; the JNI/Java layer from the recipe, \code{setPlatformDirs()} with the app files directory, optionally \code{installAndroidMediaIndex()}.
 \end{itemize}
 
 \section*{Libraries}
-None are bundled (no vendored sources). Downloaded at build time: libarchive 3.7.4 (extract/compress; static, zlib+bzip2+lzma), and on Android only: mbedTLS 3.6.2, curl 8.11.1, nothing else (\code{tag} no longer needs TagLib or utfcpp).
+None are bundled (no vendored sources). Downloaded at build time: libarchive 3.7.4 (extract/compress; static, zlib+bzip2+lzma), and, by the Android platform repository only, mbedTLS 3.6.5 and curl 8.11.1, nothing else (\code{tag} no longer needs TagLib or utfcpp).
 
 \section*{How another application embeds it}
 Add this repository as a submodule named \code{src\_ArchiveEngine} (any parent folder) and write \code{add\_subdirectory(<path>/src\_ArchiveEngine)} (before it, set the module options and provide curl if \code{net} is enabled), then link \code{arc\_fs}, \code{arc\_archive}, ... Include \code{<arc/fs/paths.hh>}, \code{<arc/archive.hh>}, etc. The old path \code{<submodule>/core} no longer exists.
 
 \section*{Decisions}
 \begin{itemize}[nosep]
+\item 2026-12-27 (platform split): the Android cross-builds left \code{net/} and \code{archive/}; \code{arc\_util} links liblog on Android once for every module. Undo: restore the \code{if(ANDROID)} blocks from commit 3be4d64.
 \item 2026-12-27: SIMD/crypto acceleration added to \code{util} (sha1, sha256, md5\_many, base64, hex, sanitize), absorbing the six private copies of sha256/sha1 that applications carried. Dispatch lives in \code{arc/cpu.hh} (\code{isa\_force} lets tests and benchmarks pin a path). A path stays only if byte-identical to scalar in \code{test\_ArchiveEngine/tests/simd\_test.cc} and at least 1.5x faster at a realistic size (see \code{doc\_ArchiveEngine/SIMD\_ACCELERATION.tex}). Single-stream md5 is deliberately left scalar: the algorithm is serial and no instruction computes it. Undo: delete \code{util/src/simd} and the \code{kernels()} calls; the scalar code is complete on its own.
 \item 2026-12-27 (later): assembly promoted for the multi-buffer MD5 only. Every other kernel was also written in assembly in \code{test\_ArchiveEngine/asm} and measured at parity or slower (\code{doc\_ArchiveEngine/ASM\_EXPERIMENT.tex}), so it stayed in intrinsics. Undo: remove the two \code{.S} files and the block at the end of \code{util/CMakeLists.txt}; \code{md5\_multi.inc} falls back to the intrinsic compress.
 \item 2026-12-26: \code{core/} flattened to the root (philosophy: whole repo is the essential part). Reason: no wrapper folder. Undo: move the folders back into \code{core/}.
