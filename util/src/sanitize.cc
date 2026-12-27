@@ -40,7 +40,7 @@ std::string sanitize_filename(std::string_view name) {
     {
         char* o = sanitized.data();
         std::size_t i = 0;
-        if (const auto fn = detail::kernels().sanitize; fn && name.size() >= 32) i = fn(name.data(), name.size(), o);
+        if (const auto fn = detail::kernels().sanitize; fn && name.size() >= 128) i = fn(name.data(), name.size(), o);
         for (; i < name.size(); ++i) {
             const unsigned char c = static_cast<unsigned char>(name[i]);
             o[i] = is_invalid_filename_char(c) ? '_' : name[i];
