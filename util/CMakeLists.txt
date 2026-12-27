@@ -30,3 +30,10 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND CMAKE_SYSTEM_NAME MATCHES "
         target_compile_definitions(arc_util PRIVATE ARC_MD5_ASM=1)
     endif()
 endif()
+
+# log.hh writes to logcat on Android, so every module that includes it needs liblog; linking it here once, PUBLIC,
+# replaces a copy in each module.
+if(ANDROID)
+    find_library(ARC_ANDROID_LOG_LIB log)
+    target_link_libraries(arc_util PUBLIC ${ARC_ANDROID_LOG_LIB})
+endif()

@@ -20,11 +20,6 @@ target_include_directories(arc_fs PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(arc_fs PUBLIC cxx_std_17)
 target_link_libraries(arc_fs PUBLIC arc_util)
 
-if(ANDROID)
-    find_library(log-lib log)
-    target_link_libraries(arc_fs PUBLIC ${log-lib})
-endif()
-
 # GCC 8 and Clang 8 need this to link std::filesystem.
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9.0)
     target_link_libraries(arc_fs PUBLIC stdc++fs)
