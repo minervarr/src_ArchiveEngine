@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -207,6 +208,9 @@ int download_xferinfo_cb(void *userdata, curl_off_t dltotal, curl_off_t dlnow,
 
 constexpr uint32_t SEGMENT_RETRIES = 3;
 
+// Not worth opening a second request for less than this many missing bytes.
+constexpr uint64_t HEDGE_MIN_BYTES = 256ull * 1024;
+
 bool seek64(std::FILE *file, uint64_t offset) {
 #ifdef _WIN32
     return _fseeki64(file, static_cast<__int64>(offset), SEEK_SET) == 0;
@@ -221,17 +225,31 @@ bool seek64(std::FILE *file, uint64_t offset) {
 // long as the slowest while the other three sat idle having finished their
 // quarter. Pulling from a shared queue means a fast connection simply takes
 // more chunks, and the worst a slow one can hold up the file is one chunk.
-constexpr uint64_t CHUNK_BYTES = 2ull * 1024 * 1024;
+// Per chunk: how much of it, from its start, is on disk (a contiguous prefix, written by whichever of the owner and a
+// hedging connection got there), and whether a second connection has already been sent to help.
+struct ChunkCtl {
+    std::atomic<uint64_t> covered{0};   // absolute offset of the first byte not yet on disk
+    std::atomic<bool> hedged{false};
+};
 
 struct ChunkQueue {
     uint64_t total = 0;
     uint64_t count = 0;
+    uint64_t chunk = 2ull * 1024 * 1024;
     std::atomic<uint64_t> next{0};
+    std::unique_ptr<ChunkCtl[]> ctl;
 
+    void init(uint64_t total_, uint64_t chunk_) {
+        total = total_;
+        chunk = chunk_ ? chunk_ : 2ull * 1024 * 1024;
+        count = (total + chunk - 1) / chunk;
+        ctl = std::make_unique<ChunkCtl[]>(static_cast<size_t>(count));
+        for (uint64_t i = 0; i < count; ++i) ctl[i].covered.store(i * chunk, std::memory_order_relaxed);
+    }
     // Byte range of chunk `i`, end inclusive.
     std::pair<uint64_t, uint64_t> range(uint64_t i) const {
-        uint64_t start = i * CHUNK_BYTES;
-        uint64_t end = std::min(start + CHUNK_BYTES, total) - 1;
+        uint64_t start = i * chunk;
+        uint64_t end = std::min(start + chunk, total) - 1;
         return {start, end};
     }
 };
@@ -241,7 +259,11 @@ struct SegmentState {
     const std::atomic<bool> *cancel = nullptr;
     std::atomic<bool> *failed = nullptr;
     std::atomic<uint64_t> *downloaded = nullptr;   // shared across workers
-    uint64_t chunk_done = 0;                       // within the current chunk
+    ChunkCtl *ctl = nullptr;                       // the chunk being fetched
+    uint64_t chunk_end = 0;                        // one past its last byte
+    uint64_t pos = 0;                              // absolute offset of the next byte curl will deliver
+    uint64_t file_pos = ~0ull;                     // where the FILE* is positioned, ~0 = unknown
+    bool superseded = false;                       // another connection finished this chunk
     bool write_failed = false;
 };
 
@@ -250,22 +272,42 @@ bool segment_should_stop(const SegmentState *st) {
            st->failed->load(std::memory_order_relaxed);
 }
 
+// True when the chunk this connection is fetching is already completely on disk (a hedging connection got there).
+bool segment_chunk_done(const SegmentState *st) {
+    return st->ctl && st->ctl->covered.load(std::memory_order_relaxed) >= st->chunk_end;
+}
+
 size_t segment_write_cb(char *data, size_t size, size_t nmemb, void *userdata) {
     auto *st = static_cast<SegmentState *>(userdata);
     size_t len = size * nmemb;
     if (segment_should_stop(st)) return 0;
 
-    if (std::fwrite(data, 1, len, st->file) != len) {
-        st->write_failed = true;
-        return 0;
-    }
-    st->chunk_done += len;
-    st->downloaded->fetch_add(len, std::memory_order_relaxed);
+    const uint64_t off = st->pos;
+    const uint64_t end = off + len;
+    st->pos = end;
+    uint64_t covered = st->ctl->covered.load(std::memory_order_relaxed);
+    if (covered >= st->chunk_end) { st->superseded = true; return 0; }
+    if (end <= covered) return len;     // the other connection already wrote these bytes: nothing to do
+
+    // Write only what is not on disk yet. The bytes of the same offset are identical whoever fetched them.
+    const uint64_t from = std::max(off, covered);
+    if (st->file_pos != from && !seek64(st->file, from)) { st->write_failed = true; return 0; }
+    const size_t skip = static_cast<size_t>(from - off);
+    if (std::fwrite(data + skip, 1, len - skip, st->file) != len - skip) { st->write_failed = true; return 0; }
+    st->file_pos = end;
+
+    // Publish the new coverage and count exactly the bytes this call added to it.
+    uint64_t prev = covered;
+    while (end > prev && !st->ctl->covered.compare_exchange_weak(prev, end, std::memory_order_relaxed)) {}
+    if (end > prev) st->downloaded->fetch_add(end - prev, std::memory_order_relaxed);
     return len;
 }
 
 int segment_xferinfo_cb(void *userdata, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
-    return segment_should_stop(static_cast<SegmentState *>(userdata)) ? 1 : 0;
+    auto *st = static_cast<SegmentState *>(userdata);
+    // Abort for a finished chunk only when ANOTHER connection finished it. When this connection has itself received
+    // the last byte, aborting would just throw away a healthy keep-alive connection for the next chunk.
+    return (segment_should_stop(st) || (st->pos < st->chunk_end && segment_chunk_done(st))) ? 1 : 0;
 }
 
 // Reads "Content-Range: bytes 0-0/12345" from a probe response. Returns 0 when
@@ -471,8 +513,7 @@ Result<DownloadOutcome> HttpClient::download_segmented(
     }
 
     ChunkQueue queue;
-    queue.total = total;
-    queue.count = (total + CHUNK_BYTES - 1) / CHUNK_BYTES;
+    queue.init(total, options_.chunk_bytes);
 
     // No point starting more workers than there are chunks to hand out.
     count = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(count), queue.count));
@@ -536,42 +577,60 @@ Result<DownloadOutcome> HttpClient::download_segmented(
             state.failed = &failed;
             state.downloaded = &downloaded;
 
+            // Fetches [state.pos, to] of one chunk, retrying inside the chunk. Returns false when the download failed
+            // (the error is recorded) or was asked to stop. `retries` is 0 for a hedging attempt: it is a bonus, so a
+            // failure there is not an error of the download.
+            auto fetch_chunk = [&](ChunkCtl &ctl, uint64_t to, uint32_t retries) -> bool {
+                state.ctl = &ctl;
+                state.chunk_end = to + 1;
+                state.superseded = false;
+                CURLcode code = CURLE_OK;
+                for (uint32_t attempt = 0; attempt <= retries; ++attempt) {
+                    if (segment_should_stop(&state)) return false;
+                    if (segment_chunk_done(&state)) return true;
+                    state.write_failed = false;
+                    code = fetch_range(req, state, state.pos, to);
+
+                    if (state.write_failed) {
+                        record_error(Error{ErrorKind::Io, errno, "short write to " + part});
+                        return false;
+                    }
+                    // Another connection completed the chunk while this one was still receiving it: done.
+                    if (state.superseded || segment_chunk_done(&state)) return true;
+                    if (code == CURLE_OK && state.pos >= to + 1) return true;
+                    // Retries resume inside the chunk, so a flaky link costs at most the bytes still outstanding.
+                }
+                if (retries > 0 && !segment_should_stop(&state)) record_error(curl_error(code, "chunk download failed"));
+                return retries == 0;   // a failed hedge just ends it; the owner is still working on the chunk
+            };
+
             for (;;) {
                 if (segment_should_stop(&state)) break;
                 uint64_t index = queue.next.fetch_add(1, std::memory_order_relaxed);
                 if (index >= queue.count) break;
-
                 auto [from, to] = queue.range(index);
-                state.chunk_done = 0;
+                state.pos = from;
+                if (!fetch_chunk(queue.ctl[index], to, SEGMENT_RETRIES)) break;
+                if (progress && aggregate) aggregate(0, 0);
+            }
 
-                CURLcode code = CURLE_OK;
-                bool ok = false;
-                for (uint32_t attempt = 0; attempt <= SEGMENT_RETRIES; ++attempt) {
-                    if (segment_should_stop(&state)) break;
-                    if (!seek64(file, from + state.chunk_done)) {
-                        record_error(Error{ErrorKind::Io, errno, "seek failed in " + part});
-                        break;
-                    }
-                    state.write_failed = false;
-                    code = fetch_range(req, state, from + state.chunk_done, to);
-
-                    if (state.write_failed) {
-                        record_error(Error{ErrorKind::Io, errno, "short write to " + part});
-                        break;
-                    }
-                    // Retries resume inside the chunk, so a flaky link costs
-                    // at most the bytes of one chunk still outstanding.
-                    if (code == CURLE_OK && state.chunk_done >= (to - from + 1)) {
-                        ok = true;
-                        break;
-                    }
+            // Every chunk is claimed. Rather than go idle, help with the chunk that still has the most bytes missing
+            // and nobody helping: the first connection to deliver the rest finishes it.
+            while (options_.hedge_stragglers && !segment_should_stop(&state)) {
+                uint64_t best = queue.count, bestLeft = 0;
+                for (uint64_t i = 0; i < queue.count; ++i) {
+                    if (queue.ctl[i].hedged.load(std::memory_order_relaxed)) continue;
+                    const uint64_t end = queue.range(i).second + 1;
+                    const uint64_t cov = queue.ctl[i].covered.load(std::memory_order_relaxed);
+                    if (cov < end && end - cov > bestLeft) { best = i; bestLeft = end - cov; }
                 }
-                if (!ok) {
-                    if (!segment_should_stop(&state)) {
-                        record_error(curl_error(code, "chunk download failed"));
-                    }
-                    break;
-                }
+                if (best == queue.count || bestLeft < HEDGE_MIN_BYTES) break;
+                if (queue.ctl[best].hedged.exchange(true, std::memory_order_relaxed)) continue;   // someone else just took it
+                const uint64_t to = queue.range(best).second;
+                state.pos = queue.ctl[best].covered.load(std::memory_order_relaxed);
+                if (state.pos > to) continue;
+                state.file_pos = ~0ull;
+                if (!fetch_chunk(queue.ctl[best], to, 0)) break;
                 if (progress && aggregate) aggregate(0, 0);
             }
             std::fclose(file);

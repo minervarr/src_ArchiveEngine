@@ -62,6 +62,14 @@ public:
         // Files smaller than this are fetched in one piece: the extra probe
         // and connection setup costs more than the parallelism buys.
         uint64_t min_segment_bytes = 4ull * 1024 * 1024;
+        // Size of the work unit the segmented download hands to its connections.
+        uint64_t chunk_bytes = 2ull * 1024 * 1024;
+        // When every chunk has been claimed, a connection that has nothing left to do asks for the unfinished part of
+        // a chunk another connection is still receiving, and whichever of the two gets there first finishes it. A slow
+        // connection can then delay the file by at most the time it takes a fast one to redo a part of one chunk,
+        // instead of by its whole remaining share. Costs a little duplicate traffic (at most one partial chunk per
+        // idle connection).
+        bool hedge_stragglers = true;
     };
 
     explicit HttpClient(Options options);
