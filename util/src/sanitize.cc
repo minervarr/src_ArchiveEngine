@@ -1,5 +1,7 @@
 #include "arc/sanitize.hh"
 
+#include "simd/kernels.hh"
+
 namespace arc {
 
 namespace {
@@ -34,11 +36,15 @@ std::string_view trim_matches(std::string_view s, bool (*pred)(unsigned char)) {
 } // namespace
 
 std::string sanitize_filename(std::string_view name) {
-    std::string sanitized;
-    sanitized.reserve(name.size());
-    for (char ch : name) {
-        unsigned char c = static_cast<unsigned char>(ch);
-        sanitized.push_back(is_invalid_filename_char(c) ? '_' : ch);
+    std::string sanitized(name.size(), '\0');
+    {
+        char* o = sanitized.data();
+        std::size_t i = 0;
+        if (const auto fn = detail::kernels().sanitize; fn && name.size() >= 32) i = fn(name.data(), name.size(), o);
+        for (; i < name.size(); ++i) {
+            const unsigned char c = static_cast<unsigned char>(name[i]);
+            o[i] = is_invalid_filename_char(c) ? '_' : name[i];
+        }
     }
 
     std::string_view trimmed = trim_matches(sanitized, is_ascii_space);
@@ -48,7 +54,12 @@ std::string sanitize_filename(std::string_view name) {
     if (trimmed.empty()) {
         return "unnamed";
     }
-    return std::string(trimmed);
+    // Cut in place: no second allocation.
+    const std::size_t begin = static_cast<std::size_t>(trimmed.data() - sanitized.data());
+    const std::size_t length = trimmed.size();
+    sanitized.erase(0, begin);
+    sanitized.resize(length);
+    return sanitized;
 }
 
 } // namespace arc

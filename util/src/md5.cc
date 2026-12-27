@@ -2,15 +2,22 @@
 
 #include <cstring>
 
+#include "simd/kernels.hh"
+
 namespace arc {
 
 std::string to_hex(const std::uint8_t *bytes, std::size_t len) {
     static const char kHexChars[] = "0123456789abcdef";
-    std::string s;
-    s.reserve(len * 2);
-    for (std::size_t i = 0; i < len; ++i) {
-        s.push_back(kHexChars[bytes[i] >> 4]);
-        s.push_back(kHexChars[bytes[i] & 0x0F]);
+    std::string s(len * 2, '\0');
+    char* o = s.data();
+    std::size_t i = 0;
+    if (const auto fn = detail::kernels().hex_encode; fn && len >= 16) {
+        i = fn(bytes, len, o);
+        o += i * 2;
+    }
+    for (; i < len; ++i, o += 2) {
+        o[0] = kHexChars[bytes[i] >> 4];
+        o[1] = kHexChars[bytes[i] & 0x0F];
     }
     return s;
 }
@@ -111,6 +118,17 @@ std::array<std::uint8_t, 16> md5(std::string_view input) {
     std::array<std::uint8_t, 16> digest{};
     std::memcpy(digest.data(), state, 16);
     return digest;
+}
+
+void md5_many(const std::string_view* inputs, std::array<std::uint8_t, 16>* digests, std::size_t count) {
+    // Below 4 inputs the lane setup costs more than it saves.
+    if (count >= 4) {
+        if (const auto fn = detail::kernels().md5_many) {
+            fn(inputs, digests, count);
+            return;
+        }
+    }
+    for (std::size_t i = 0; i < count; ++i) digests[i] = md5(inputs[i]);
 }
 
 std::string md5_hex(std::string_view input) {
