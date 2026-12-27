@@ -20,13 +20,13 @@ Consumers pick modules with \code{ARC\_BUILD\_ARCHIVE/NET/TAG/FS}.
 \item JNI, Java, Gradle, Android manifest: platform glue of a library is documentation. Recipe in \code{doc\_ArchiveEngine/ANDROID\_JNI\_RECIPE.tex}, runnable project in \code{test\_ArchiveEngine/android\_example/}. The library stays JNI-free so it compiles with no platform SDK; the two things that need a JVM (app private directory, MediaStore) are pushed in from outside.
 \item Build scripts (\code{build.sh}, \code{build.bat}): per platform, so they live in \code{test\_ArchiveEngine/scripts/}.
 \item Tests, the Lean model of md5/base64, benchmarks: \code{test\_ArchiveEngine}. Documentation, GPU study: \code{doc\_ArchiveEngine}.
-\item Per-platform build recipes. The Android cross-compilation of libarchive, curl and mbedTLS lives in the platform repository \code{src\_android\_ArchiveEngine} (\code{cmake/ArcAndroidLibarchive.cmake}, \code{cmake/ArcAndroidCurl.cmake}) together with the JNI layer of the Gradle library; it embeds this repository as a submodule. The essential \code{net} and \code{archive} only require the targets \code{CURL::libcurl} and \code{LibArchive::LibArchive}.
+\item Per-platform build recipes. The Android cross-compilation of libarchive, curl and mbedTLS is a copy-paste recipe in \code{doc\_ArchiveEngine/ANDROID\_CROSS\_BUILD.tex}; each application keeps its own copy. The essential \code{net} and \code{archive} only require the targets \code{CURL::libcurl} and \code{LibArchive::LibArchive}.
 \end{itemize}
 
 \section*{What each platform must provide}
 \begin{itemize}[nosep]
 \item Linux/Windows: nothing for \code{util}, \code{fs}, \code{archive} (libarchive is fetched and built by \code{ExternalProject}; needs network at build time). For \code{net} a \code{CURL::libcurl} target, for \code{tag} and \code{json} nothing.
-\item Android: \code{src\_android\_ArchiveEngine} (or, in an application, its \code{cmake/} recipes included before this repository): \code{LibArchive::LibArchive} for \code{archive}, \code{CURL::libcurl} for \code{net}; the JNI/Java layer from the recipe, \code{setPlatformDirs()} with the app files directory, optionally \code{installAndroidMediaIndex()}.
+\item Android: the \code{cmake/} recipes of the application, included before this repository: \code{LibArchive::LibArchive} for \code{archive}, \code{CURL::libcurl} for \code{net}; the JNI/Java layer from the recipe, \code{setPlatformDirs()} with the app files directory, optionally \code{installAndroidMediaIndex()}.
 \end{itemize}
 
 \section*{Libraries}

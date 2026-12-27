@@ -1,11 +1,11 @@
 # arc_archive - extract/compress through libarchive. The platform may provide a LibArchive::LibArchive target before
-# this directory is added (Android: src_android_ArchiveEngine/cmake/ArcAndroidLibarchive.cmake cross-compiles it).
+# this directory is added (Android: test_ArchiveEngine/android_example/cmake/ArcAndroidLibarchive.cmake cross-compiles it).
 # Without one, a desktop build fetches and builds libarchive 3.7.4 itself so the repository configures standalone.
 if(NOT TARGET LibArchive::LibArchive)
     if(ANDROID)
         message(FATAL_ERROR
             "arc_archive: no LibArchive::LibArchive target. Include "
-            "src_android_ArchiveEngine/cmake/ArcAndroidLibarchive.cmake before add_subdirectory().")
+            "test_ArchiveEngine/android_example/cmake/ArcAndroidLibarchive.cmake before add_subdirectory().")
     endif()
     include(ExternalProject)
 
