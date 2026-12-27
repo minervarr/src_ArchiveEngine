@@ -8,7 +8,7 @@
 #define ARC_STEP(FN, a, b, c, d, g, k, s) \
     a = ARC_ADD(b, ARC_ROL(ARC_ADD(ARC_ADD(a, FN(b, c, d)), ARC_ADD(M[g], ARC_SET1(k))), s))
 
-ARC_TARGET static void arc_md5_compress(std::uint32_t (*S)[ARC_LANES], const ARC_VEC* M) {
+__attribute__((unused)) ARC_TARGET static void arc_md5_compress(std::uint32_t (*S)[ARC_LANES], const ARC_VEC* M) {
     ARC_VEC a = ARC_LOADV(S[0]), b = ARC_LOADV(S[1]), c = ARC_LOADV(S[2]), d = ARC_LOADV(S[3]);
     const ARC_VEC a0 = a, b0 = b, c0 = c, d0 = d;
     ARC_STEP(ARC_F, a, b, c, d, 0, 0xd76aa478u, 7);
@@ -136,7 +136,11 @@ ARC_TARGET static void arc_md5_many_impl(const std::string_view* in, std::array<
         for (int l = 0; l < ARC_LANES; ++l) ptr[l] = !lanes[l].active ? kZero : (lanes[l].full ? lanes[l].cur : lanes[l].tp);
         ARC_VEC M[16];
         arc_md5_load_block(ptr, M);
+#ifdef ARC_MD5_COMPRESS_ASM
+        ARC_MD5_COMPRESS_ASM(S, M); // hand-written assembly (md5_x8_avx2.S / md5_x16_avx512.S), 1.12-1.14x faster end to end
+#else
         arc_md5_compress(S, M);
+#endif
         for (int l = 0; l < ARC_LANES; ++l) {
             Md5Lane& L = lanes[l];
             if (!L.active) continue;

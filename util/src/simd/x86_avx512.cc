@@ -119,6 +119,10 @@ ARC_TARGET static void arc_md5_load_block(const std::uint8_t* const* p, __m512i*
 #undef ARC_GATHER
 }
 
+#ifdef ARC_MD5_ASM
+extern "C" void arc_md5x16_avx512(std::uint32_t (*S)[16], const void* M); // simd/md5_x16_avx512.S
+#define ARC_MD5_COMPRESS_ASM(S, M) arc_md5x16_avx512((S), (M))
+#endif
 #include "md5_multi.inc"
 
 ARC_TARGET void md5_many_avx512(const std::string_view* in, std::array<std::uint8_t, 16>* out, std::size_t count) {
