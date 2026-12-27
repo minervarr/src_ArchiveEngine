@@ -19,6 +19,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # The Android example (test_ArchiveEngine/android_example) keeps these defaults.
 option(ARC_BUILD_ARCHIVE "Build the libarchive-based archive module" ON)
 option(ARC_BUILD_NET "Build the curl-based HTTP/download module" OFF)
+option(ARC_BUILD_JSON "Build the JSON DOM (no third-party code)" ON)
 option(ARC_BUILD_TAG "Build the FLAC/MP3 tag writer (no third-party code)" ON)
 # ON by default, unlike the three above: fs depends on nothing but the standard
 # library, so a consumer never has to supply anything for it to build.
@@ -36,6 +37,10 @@ endif()
 
 if(ARC_BUILD_NET)
     add_subdirectory(net)
+endif()
+
+if(ARC_BUILD_JSON)
+    add_subdirectory(json)
 endif()
 
 if(ARC_BUILD_TAG)
