@@ -10,7 +10,7 @@ Reusable native C++17 modules (namespace \code{arc}, targets \code{arc\_*}), ide
 \item \code{fs/} (\code{arc\_fs}, default ON): storage layout (user data vs machine data), XDG user dirs, a directory walk that cannot throw (explicit stack), volumes, and the media-index seam (\code{setMediaIndexBackend}, \code{setPlatformDirs}). Depends on nothing but the standard library.
 \item \code{archive/} (\code{arc\_archive}, default ON): extract/compress through libarchive.
 \item \code{net/} (\code{arc\_net}, default OFF): libcurl HTTP and segmented downloader.
-\item \code{tag/} (\code{arc\_tag}, default OFF): TagLib 2 read/write and cover art.
+\item \code{tag/} (\code{arc\_tag}, default ON): FLAC (Vorbis comment + PICTURE) and MP3 (ID3v2.4) tag and cover-art writer, with no third-party code. In-place patch when the new metadata fits the old header area, otherwise a rewrite through a temporary file; the audio bytes are never touched. Other formats are refused. TagLib is used only by \code{test\_ArchiveEngine} as the reader that checks what was written.
 \end{itemize}
 Consumers pick modules with \code{ARC\_BUILD\_ARCHIVE/NET/TAG/FS}.
 
@@ -24,15 +24,15 @@ Consumers pick modules with \code{ARC\_BUILD\_ARCHIVE/NET/TAG/FS}.
 
 \section*{What each platform must provide}
 \begin{itemize}[nosep]
-\item Linux/Windows: nothing for \code{util}, \code{fs}, \code{archive} (libarchive is fetched and built by \code{ExternalProject}; needs network at build time). For \code{net} a \code{CURL::libcurl} target, for \code{tag} a TagLib \code{tag} target must already be in scope (the CMake files \code{FATAL\_ERROR} otherwise).
-\item Android: the JNI/Java layer from the recipe, \code{setPlatformDirs()} with the app files directory, optionally \code{installAndroidMediaIndex()}. \code{net}/\code{tag} cross-compile their own curl/mbedTLS/TagLib.
+\item Linux/Windows: nothing for \code{util}, \code{fs}, \code{archive} (libarchive is fetched and built by \code{ExternalProject}; needs network at build time). For \code{net} a \code{CURL::libcurl} target, for \code{tag} nothing.
+\item Android: the JNI/Java layer from the recipe, \code{setPlatformDirs()} with the app files directory, optionally \code{installAndroidMediaIndex()}. \code{net} cross-compiles its own curl/mbedTLS.
 \end{itemize}
 
 \section*{Libraries}
-None are bundled (no vendored sources). Downloaded at build time: libarchive 3.7.4 (extract/compress; static, zlib+bzip2+lzma), and on Android only: mbedTLS 3.6.2, curl 8.11.1, utfcpp 4.0.6, TagLib 2.0.2.
+None are bundled (no vendored sources). Downloaded at build time: libarchive 3.7.4 (extract/compress; static, zlib+bzip2+lzma), and on Android only: mbedTLS 3.6.2, curl 8.11.1, nothing else (\code{tag} no longer needs TagLib or utfcpp).
 
 \section*{How another application embeds it}
-Add this repository as a submodule named \code{src\_ArchiveEngine} (any parent folder) and write \code{add\_subdirectory(<path>/src\_ArchiveEngine)} (before it, set the module options and provide curl/TagLib if enabled), then link \code{arc\_fs}, \code{arc\_archive}, ... Include \code{<arc/fs/paths.hh>}, \code{<arc/archive.hh>}, etc. The old path \code{<submodule>/core} no longer exists.
+Add this repository as a submodule named \code{src\_ArchiveEngine} (any parent folder) and write \code{add\_subdirectory(<path>/src\_ArchiveEngine)} (before it, set the module options and provide curl if \code{net} is enabled), then link \code{arc\_fs}, \code{arc\_archive}, ... Include \code{<arc/fs/paths.hh>}, \code{<arc/archive.hh>}, etc. The old path \code{<submodule>/core} no longer exists.
 
 \section*{Decisions}
 \begin{itemize}[nosep]
