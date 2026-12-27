@@ -1,6 +1,15 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(archive_engine LANGUAGES C CXX)
 
+# Configure once per CMake project. Two libraries of the same application may each bundle this repository (for example an
+# audio engine and a music renderer); the first inclusion wins and its module options (ARC_BUILD_*) apply to both.
+get_property(_arc_configured GLOBAL PROPERTY ARC_ENGINE_CONFIGURED)
+if(_arc_configured)
+    message(STATUS "archive_engine already configured by another subdirectory: reusing it")
+    return()
+endif()
+set_property(GLOBAL PROPERTY ARC_ENGINE_CONFIGURED TRUE)
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
